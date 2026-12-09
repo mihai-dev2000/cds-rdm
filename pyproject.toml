@@ -19,9 +19,18 @@ dependencies = [
     "uwsgi-tools>=1.1.1"
 ]
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 cds-rdm = { workspace = true }
 invenio-cern-sync = { git = "https://github.com/CERNDocumentServer/invenio-cern-sync", rev = "v0.9.0" }
+# Docling's layout/table models need Torch, but full-text extraction runs on
+# CPU. Resolve the CPU wheels so the worker image does not pull CUDA/NVIDIA.
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
 
 [tool.uv.workspace]
 members = [
@@ -41,4 +50,15 @@ xrootd = [
     "invenio-xrootd==3.1.0",
     "requests-kerberos==0.14.0",
     "xrootd==5.9.6",
+]
+fulltext = [
+    # Pinned to the Docling version used by the PDF extraction benchmark.
+    # The standard extra includes the layout/table models and RapidOCR; Docling
+    # selects RapidOCR's ONNX backend when onnxruntime is installed.
+    "docling-slim[standard]==2.155.0",
+    "onnxruntime>=1.20,<2",
+    # Listed explicitly so the CPU-only index override applies to the
+    # transitive Docling dependencies instead of pulling the CUDA wheels.
+    "torch==2.15.0",
+    "torchvision==0.29.2",
 ]

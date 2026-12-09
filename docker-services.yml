@@ -5,9 +5,16 @@ services:
       context: ./
       args:
         - ENVIRONMENT=DEV
+        # Docling runs in its own service, so the application image does not
+        # need the large Docling/Torch dependency tree.
+        - BUILD_EXTRAS=--extra sentry --extra xrootd
     image: cds-rdm
     restart: "unless-stopped"
     environment:
+      # Keep the sibling development checkouts ahead of the pinned image packages.
+      # This makes code edits visible after a container restart, without rebuilding
+      # the image. The paths are mounted below.
+      - "PYTHONPATH=/opt/invenio/dev-src/invenio-app-rdm:/opt/invenio/dev-src/invenio-rdm-records"
       - "INVENIO_ACCOUNTS_SESSION_REDIS_URL=redis://cache:6379/1"
       - "INVENIO_BROKER_URL=amqp://guest:guest@mq:5672/"
       - "INVENIO_CACHE_REDIS_URL=redis://cache:6379/0"
@@ -21,6 +28,20 @@ services:
       - "INVENIO_RATELIMIT_STORAGE_URI=redis://cache:6379/3"
       - "INVENIO_COMMUNITIES_IDENTITIES_CACHE_REDIS_URL=redis://cache:6379/4"
       - "INVENIO_IIIF_CACHE_REDIS_URL=redis://cache:6379/0"
+      - "DOCLING_SERVE_URL=http://docling:5001"
+      # Development default; override this secret outside local Compose.
+      - "DOCLING_SERVE_API_KEY=${DOCLING_SERVE_API_KEY:-local-docling-change-me}"
+      - "RDM_FULLTEXT_TEXT_PATH=/opt/invenio/var/instance/fulltext"
+    volumes:
+      # Local development checkouts for the full-text POC. They are read-only in
+      # the container and are imported through PYTHONPATH above.
+      - ../invenio-app-rdm:/opt/invenio/dev-src/invenio-app-rdm:ro
+      - ../invenio-rdm-records:/opt/invenio/dev-src/invenio-rdm-records:ro
+      # Sidecar text must be shared by every web and worker process.
+      - fulltext_data:/opt/invenio/var/instance/fulltext
+    depends_on:
+      docling:
+        condition: service_healthy
   frontend:
     build: ./docker/nginx/
     image: cds-rdm-frontend
@@ -81,6 +102,46 @@ services:
     ports:
       - "${DOCKER_SERVICES_IP_BIND:-127.0.0.1}:9200:9200"
       - "${DOCKER_SERVICES_IP_BIND:-127.0.0.1}:9600:9600"
+  docling:
+    image: quay.io/docling-project/docling-serve-cpu:v1.41.0
+    restart: "unless-stopped"
+    # Internal only: the service parses untrusted documents and has no storage
+    # credentials.  Do not publish this port to the host.
+    expose:
+      - "5001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      - "UVICORN_WORKERS=1"
+      - "PYTHONDONTWRITEBYTECODE=1"
+      - "DOCLING_SERVE_API_KEY=${DOCLING_SERVE_API_KEY:-local-docling-change-me}"
+      - "DOCLING_SERVE_MAX_FILE_SIZE=262144000"
+      - "DOCLING_SERVE_MAX_NUM_PAGES=500"
+      - "DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT=600"
+      - "DOCLING_SERVE_MAX_SYNC_WAIT=600"
+      - "DOCLING_SERVE_ENG_KIND=local"
+      - "DOCLING_SERVE_ENG_LOC_NUM_WORKERS=1"
+      - "DOCLING_SERVE_LOAD_MODELS_AT_BOOT=1"
+      - "DOCLING_SERVE_ENABLE_UI=0"
+      - "DOCLING_SERVE_ENABLE_CALLBACKS=false"
+      - "DOCLING_SERVE_ENABLE_REMOTE_SERVICES=0"
+      - "DOCLING_SERVE_ALLOW_EXTERNAL_PLUGINS=0"
+      - "DOCLING_SERVE_LOG_FORMAT=json"
+      - "DOCLING_NUM_THREADS=2"
+      - "DOCLING_DEVICE=cpu"
+    mem_limit: 4g
+    cpus: 2
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/ready', timeout=5).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:3.2.0
     ports:
@@ -91,3 +152,5 @@ services:
       # settings only for development. DO NOT use in production!
       - 'OPENSEARCH_HOSTS=["http://search:9200"]'
       - "DISABLE_SECURITY_DASHBOARDS_PLUGIN=true"
+volumes:
+  fulltext_data:

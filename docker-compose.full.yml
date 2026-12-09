@@ -40,6 +40,10 @@ services:
     extends:
       file: docker-services.yml
       service: opensearch-dashboards
+  docling:
+    extends:
+      file: docker-services.yml
+      service: docling
   pgadmin:
     extends:
       file: docker-services.yml
@@ -70,6 +74,7 @@ services:
       - static_data:/opt/invenio/var/instance/static
       - uploaded_data:/opt/invenio/var/instance/data
       - archived_data:/opt/invenio/var/instance/archive
+      - fulltext_data:/opt/invenio/var/instance/fulltext
 
   # API Rest Application
   web-api:
@@ -79,10 +84,13 @@ services:
     command: ["uwsgi /opt/invenio/var/instance/uwsgi_rest.ini"]
     image: cds-rdm:latest
     ports:
-      - "${DOCKER_SERVICES_IP_BIND:-127.0.0.1}:5000:5000"
+      # The API container still listens on 5000 internally, where nginx reaches
+      # it. Publish it on 5001 so it does not collide with web-ui on the host.
+      - "${DOCKER_SERVICES_IP_BIND:-127.0.0.1}:5001:5000"
     volumes:
       - uploaded_data:/opt/invenio/var/instance/data
       - archived_data:/opt/invenio/var/instance/archive
+      - fulltext_data:/opt/invenio/var/instance/fulltext
 
   # Worker
   worker:
@@ -93,6 +101,7 @@ services:
     image: cds-rdm:latest
     volumes:
       - uploaded_data:/opt/invenio/var/instance/data
+      - fulltext_data:/opt/invenio/var/instance/fulltext
     depends_on:
       search:
         condition: service_started
@@ -102,7 +111,10 @@ services:
         condition: service_started
       mq:
         condition: service_started
+      docling:
+        condition: service_healthy
 volumes:
   static_data:
   uploaded_data:
   archived_data:
+  fulltext_data:

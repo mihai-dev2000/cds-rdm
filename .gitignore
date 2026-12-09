@@ -90,3 +90,4 @@ scripts
 # nvm, python
 .nvmrc
 .python-version
+.tmp-screenshot/

@@ -29,6 +29,7 @@ from invenio_i18n import lazy_gettext as _
 from invenio_notifications.services.builders import NotificationBuilder
 from invenio_pidstore.models import PersistentIdentifier, PIDStatus
 from invenio_rdm_records.cli import create_records_custom_field
+from invenio_rdm_records.fulltext.extractors import TextExtractor
 from invenio_rdm_records.config import (
     RDM_PARENT_PERSISTENT_IDENTIFIERS,
     RDM_PERSISTENT_IDENTIFIERS,
@@ -101,6 +102,17 @@ class MockJinjaManifest(JinjaManifest):
         return JinjaManifestEntry(name, [name])
 
 
+class FakeFulltextExtractor(TextExtractor):
+    """Deterministic extractor for integration tests without Docling."""
+
+    name = "fake"
+    version = "1"
+
+    def _extract(self, stream, *, filename=None, mimetype=None):
+        """Return the fixture's text, including the OCR path for scanned files."""
+        return stream.read().decode("utf-8", errors="replace")
+
+
 class MockManifestLoader(JinjaManifestLoader):
     """Manifest loader creating a mocked manifest."""
 
@@ -166,7 +178,9 @@ def related_research_community(community_service, minimal_community):
 
 
 @pytest.fixture(scope="module")
-def app_config(app_config, mock_datacite_client, mock_crossref_client):
+def app_config(
+    app_config, mock_datacite_client, mock_crossref_client, tmp_path_factory
+):
     """Mimic an instance's configuration."""
     # This is fixed in https://github.com/inveniosoftware/invenio-app-rdm/pull/3558
     # but not yet released, so we will override it manually for now.
@@ -229,6 +243,10 @@ def app_config(app_config, mock_datacite_client, mock_crossref_client):
         },
     }
     app_config["CELERY_TASK_ALWAYS_EAGER"] = True
+    app_config["RDM_FULLTEXT_ENABLED"] = True
+    app_config["RDM_FULLTEXT_EXTRACTOR_CLASS"] = FakeFulltextExtractor
+    app_config["RDM_FULLTEXT_EXTRACTOR_OPTIONS"] = {}
+    app_config["RDM_FULLTEXT_TEXT_PATH"] = str(tmp_path_factory.mktemp("fulltext-text"))
     app_config["CELERY_CACHE_BACKEND"] = "memory"
     app_config["CELERY_TASK_EAGER_PROPAGATES"] = True
     app_config["CELERY_RESULT_BACKEND"] = "cache"
